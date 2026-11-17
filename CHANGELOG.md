@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Downloads appear whole and are never overwritten**: a download is written to a private temporary file of its own and then published under its name in one step, so two downloads of the same file at once cannot mix, and the first complete one stays. A file a sender named like a download in progress (`.wa-part.…`) is saved with `_` for its first dot.
+
 - **`serve` follows `log_content`**: the MCP server's tools' log lines for a download, a failed download, a failed group lookup and a database error leave out the path and the reason unless `log_content` is on; they name chats and files. Tool results are unchanged.
 
 - **Bridge in a container**: new setting `bridge_network_access` (`WHATSAPP_BRIDGE_NETWORK_ACCESS`), off by default. With it on, `bridge_address` may be an address other computers can reach, such as `0.0.0.0:8080`, so another container can reach the API over a private network. The token is still required.

@@ -3,10 +3,12 @@
 //! stored in, and where downloads go. Plain functions, so they are tested
 //! without a connection; `run` calls them around whatsapp-rust.
 
+use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use jiff::{SignedDuration, ZonedDateTime};
-use whatsapp_mcp_store::{NewMessage, Result as StoreResult, Writer, ensure_private_file};
+use whatsapp_mcp_store::{NewMessage, Result as StoreResult, Writer};
 use whatsapp_rust::prelude::wa;
 use whatsapp_rust::prelude::wa::message::{
     AudioMessage, DocumentMessage, ExtendedTextMessage, ImageMessage, VideoMessage,
@@ -451,7 +453,21 @@ pub fn safe_name(name: &str) -> String {
     if base.is_empty() || base == "." || base == ".." {
         return "file".into();
     }
+    // A download in progress has a name with this prefix (`save_private`);
+    // a sender's file must not pass for one, or be one. `_` replaces the
+    // dot, so the name is no longer.
+    if is_partial_name(&base) {
+        return format!("_{}", &base[1..]);
+    }
     base
+}
+
+/// Whether a file name starts as a download in progress does, in any case:
+/// some file systems take `.WA-PART.` and `.wa-part.` for the same name.
+fn is_partial_name(name: &str) -> bool {
+    name.as_bytes()
+        .get(..PARTIAL_PREFIX.len())
+        .is_some_and(|start| start.eq_ignore_ascii_case(PARTIAL_PREFIX.as_bytes()))
 }
 
 /// A chat JID as one safe folder name.
@@ -523,10 +539,74 @@ pub fn direct_path_from_url(url: &str) -> String {
 /// Writes a downloaded file readable by the owner only. It appears under
 /// its name only when complete: a file that is there counts as downloaded.
 pub fn save_private(path: &Path, data: &[u8]) -> std::io::Result<()> {
-    let mut partial = path.as_os_str().to_owned();
-    partial.push(".part");
-    let partial = PathBuf::from(partial);
-    ensure_private_file(&partial)?;
-    std::fs::write(&partial, data)?;
-    std::fs::rename(&partial, path)
+    let mut partial = PartialDownload::create(path)?;
+    let file = partial.file.as_mut().expect("temporary file is open");
+    file.write_all(data)?;
+    file.sync_all()?;
+    // Close before publishing/removing, including on Windows.
+    drop(partial.file.take());
+    // A hard link publishes the complete inode atomically and never replaces
+    // another download's winner. The temporary file is in the same directory.
+    match std::fs::hard_link(&partial.path, path) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && path.is_file() => Ok(()),
+        Err(e) => Err(e),
+    }
+}
+
+static NEXT_DOWNLOAD: AtomicU64 = AtomicU64::new(0);
+
+/// How the name of a download in progress starts. [`safe_name`] gives no
+/// download such a name, so a partial file is never taken for a finished
+/// one.
+pub const PARTIAL_PREFIX: &str = ".wa-part.";
+
+struct PartialDownload {
+    path: PathBuf,
+    file: Option<std::fs::File>,
+}
+impl PartialDownload {
+    fn create(destination: &Path) -> std::io::Result<Self> {
+        let Some(filename) = destination.file_name() else {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "download path needs a filename",
+            ));
+        };
+        if is_partial_name(&filename.to_string_lossy()) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "download path has the name of a download in progress",
+            ));
+        }
+        loop {
+            let id = NEXT_DOWNLOAD.fetch_add(1, Ordering::Relaxed);
+            let name = format!("{PARTIAL_PREFIX}{}.{id}", std::process::id());
+            let path = destination.with_file_name(name);
+            let mut options = std::fs::OpenOptions::new();
+            options.write(true).create_new(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                options.mode(0o600);
+            }
+            match options.open(&path) {
+                Ok(file) => {
+                    return Ok(Self {
+                        path,
+                        file: Some(file),
+                    });
+                }
+                // A stale file or another process owns this name; never touch it.
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(e),
+            }
+        }
+    }
+}
+impl Drop for PartialDownload {
+    fn drop(&mut self) {
+        drop(self.file.take());
+        let _ = std::fs::remove_file(&self.path);
+    }
 }
