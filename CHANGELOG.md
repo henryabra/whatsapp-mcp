@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Add the authenticated, bounded `GET /api/events` message stream, including live, sent and history-sync writes.
+
 ## 1.5.0
 
 An activity report for dashboards and monitoring, and security alerts on prompt injection attempts.

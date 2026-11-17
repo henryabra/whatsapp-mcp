@@ -159,8 +159,13 @@ pub async fn run(config: &Config, options: Options) -> Result<(), String> {
     log::line("Starting WhatsApp client...");
 
     ensure_private_dir(&store).map_err(|e| format!("Failed to create store directory: {e}"))?;
-    let writer =
+    let mut writer =
         Writer::open(&store).map_err(|e| format!("Failed to initialize message store: {e}"))?;
+    let message_events = crate::events::Events::default();
+    if !options.link_only {
+        let events = message_events.clone();
+        writer.set_message_observer(move |row| events.publish(row));
+    }
     let shared = Arc::new(Shared::new(
         writer,
         settings.log_content,
@@ -232,6 +237,7 @@ pub async fn run(config: &Config, options: Options) -> Result<(), String> {
     };
 
     let api = Arc::new(Api {
+        events: message_events,
         token: settings.token,
         full_control: settings.full_control,
         allowlist: settings.allowlist,
@@ -900,6 +906,9 @@ async fn store_history(shared: &Shared, client: &impl Lookups, lazy: &LazyHistor
 /// Runs `store` in one transaction. Without one (it could not be started),
 /// each write commits on its own.
 fn in_transaction(writer: &Writer, store: impl FnOnce()) {
+    // Nothing is left from a transaction that ended in a panic: its
+    // messages were rolled back, so the event stream must not get them.
+    writer.transaction_ended(false);
     let transaction = writer.connection().unchecked_transaction();
     if let Err(e) = &transaction {
         log::warning(&format!(
@@ -909,7 +918,11 @@ fn in_transaction(writer: &Writer, store: impl FnOnce()) {
     }
     store();
     if let Ok(transaction) = transaction {
-        warn_on_error("commit history sync", transaction.commit());
+        let committed = transaction.commit();
+        // The event stream hears of the chunk's messages only now, and not
+        // at all when the commit failed.
+        writer.transaction_ended(committed.is_ok());
+        warn_on_error("commit history sync", committed);
     }
 }
 

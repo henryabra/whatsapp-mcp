@@ -136,6 +136,7 @@ impl Backend for Fake {
 
 fn api(fake: Fake, allowlist: &str) -> Api<Fake> {
     Api {
+        events: Default::default(),
         token: TOKEN.into(),
         full_control: true,
         allowlist: SendAllowlist::parse(allowlist).unwrap(),
@@ -848,4 +849,82 @@ async fn serves_over_http() {
         ),
         "{answer}"
     );
+}
+
+fn event_request(method: Method, token: Option<&str>, content_type: bool) -> Request<Full<Bytes>> {
+    let mut request = Request::builder()
+        .method(method)
+        .uri("/api/events?chat_jid=chat%40lid");
+    if let Some(token) = token {
+        request = request.header("X-Bridge-Token", token);
+    }
+    if content_type {
+        request = request.header("Content-Type", "application/json");
+    }
+    request.body(Full::new(Bytes::new())).unwrap()
+}
+
+#[tokio::test]
+async fn events_auth_method_headers_filter_and_cap() {
+    let a = Api {
+        full_control: false,
+        ..api(Fake::default(), "")
+    };
+    for token in [None, Some("wrong")] {
+        assert_eq!(
+            a.handle(event_request(Method::GET, token, true))
+                .await
+                .status(),
+            401
+        );
+    }
+    assert_eq!(
+        a.handle(event_request(Method::GET, Some(TOKEN), false))
+            .await
+            .status(),
+        415
+    );
+    let post = a
+        .handle(event_request(Method::POST, Some(TOKEN), true))
+        .await;
+    assert_eq!(post.status(), 405);
+    assert_eq!(post.headers()["Allow"], "GET");
+    let response = a
+        .handle(event_request(Method::GET, Some(TOKEN), true))
+        .await;
+    assert_eq!(response.status(), 200);
+    assert_eq!(response.headers()["Content-Type"], "text/event-stream");
+    assert_eq!(response.headers()["Cache-Control"], "no-cache");
+    assert_eq!(response.headers()["X-Accel-Buffering"], "no");
+    let mut body = response.into_body();
+    assert_eq!(
+        body.frame().await.unwrap().unwrap().into_data().unwrap(),
+        ": connected\n\n"
+    );
+    a.events.publish(&whatsapp_mcp_store::NewMessage {
+        chat_jid: "chat@lid".into(),
+        content: "fixture".into(),
+        ..Default::default()
+    });
+    assert!(
+        body.frame()
+            .await
+            .unwrap()
+            .unwrap()
+            .into_data()
+            .unwrap()
+            .starts_with(b"data: ")
+    );
+    let rest: Vec<_> = (1..whatsapp_mcp_bridge::events::MAX_SUBSCRIBERS)
+        .map(|_| a.events.subscribe(String::new()).unwrap())
+        .collect();
+    assert_eq!(
+        a.handle(event_request(Method::GET, Some(TOKEN), true))
+            .await
+            .status(),
+        503
+    );
+    drop(body);
+    drop(rest);
+    assert_eq!(a.events.subscriber_count(), 0);
 }

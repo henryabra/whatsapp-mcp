@@ -157,6 +157,7 @@ fn every_bridge_tool_is_accepted_by_the_bridge() {
         allowlist: None,
         log_content: false,
         backend: Arc::clone(&fake),
+        events: Default::default(),
     });
     let listener = runtime
         .block_on(tokio::net::TcpListener::bind("127.0.0.1:0"))
