@@ -3,6 +3,7 @@
 //! schema and the time format are the ones the Go bridge used before 1.0, so
 //! existing databases keep working unchanged.
 
+use std::cell::RefCell;
 use std::path::Path;
 
 use jiff::ZonedDateTime;
@@ -67,7 +68,13 @@ pub struct ContactNames {
 /// `messages.db` opened for writing.
 pub struct Writer {
     conn: Connection,
+    on_message: Option<Box<MessageObserver>>,
+    /// Messages stored in a transaction that is still open: the observer
+    /// hears of them after the commit ([`Writer::transaction_ended`]).
+    held: RefCell<Vec<NewMessage>>,
 }
+
+type MessageObserver = dyn Fn(&NewMessage) + Send + Sync;
 
 impl Writer {
     /// Opens (or creates) `messages.db` in the store folder and brings its
@@ -90,11 +97,33 @@ impl Writer {
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
         migrate(&conn)?;
-        Ok(Writer { conn })
+        Ok(Writer {
+            conn,
+            on_message: None,
+            held: RefCell::default(),
+        })
+    }
+
+    /// Observes every stored message, once others can read it: at once
+    /// for a write on its own, and after the commit for a write inside a
+    /// transaction (see [`Writer::transaction_ended`]). Skipped rows and
+    /// failed writes do not notify.
+    pub fn set_message_observer(&mut self, observer: impl Fn(&NewMessage) + Send + Sync + 'static) {
+        self.on_message = Some(Box::new(observer));
     }
 
     pub fn connection(&self) -> &Connection {
         &self.conn
+    }
+
+    /// Call when a transaction on [`Writer::connection`] has ended. After a
+    /// commit the observer hears of the messages stored in it, in order;
+    /// after a rollback they are forgotten, as they were not stored.
+    pub fn transaction_ended(&self, committed: bool) {
+        let held = std::mem::take(&mut *self.held.borrow_mut());
+        if let (true, Some(observer)) = (committed, &self.on_message) {
+            held.iter().for_each(observer);
+        }
     }
 
     /// Stores a chat, or updates it: a new non-empty name replaces the old
@@ -164,6 +193,13 @@ impl Writer {
                 quoted,
             ],
         )?;
+        if let Some(observer) = &self.on_message {
+            if self.conn.is_autocommit() {
+                observer(m);
+            } else {
+                self.held.borrow_mut().push(m.clone());
+            }
+        }
         Ok(())
     }
 

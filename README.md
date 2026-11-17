@@ -300,6 +300,43 @@ curl -s -X POST http://127.0.0.1:8080/api/download \
   -d '{"message_id": "<id>", "chat_jid": "<chat_jid>"}'
 ```
 
+#### Message event stream
+
+`GET /api/events` is read-only and available with full control off. It requires
+the token itself in `X-Bridge-Token`; a signed request is refused, because the
+signature does not cover the `chat_jid` filter. Like the other API routes it
+also requires `Content-Type: application/json`, although a GET has no body. The
+API is plain HTTP: when the bridge is reachable from a network (see Bridge in a
+container), the token and the events cross it unencrypted.
+
+```sh
+curl -N -H "X-Bridge-Token: $WHATSAPP_BRIDGE_TOKEN" \
+  -H 'Content-Type: application/json' http://127.0.0.1:8080/api/events
+```
+
+To filter a single chat, add `--get --data-urlencode 'chat_jid=EXACT_STORED_JID'`.
+Use the exact JID in the message store: phone-number JIDs, LIDs and group JIDs
+are distinct here; the stream does not resolve aliases.
+
+The response is `text/event-stream`, with `Cache-Control: no-cache` and
+`X-Accel-Buffering: no`. It immediately sends `: connected\n\n`, then
+`: ping\n\n` every 25 seconds. Each successful stored write sends one
+`data: <one-line JSON>\n\n` frame. JSON contains exactly `id`, `chat_jid`,
+`sender`, `content`, `timestamp` (RFC 3339 with offset), `is_from_me`,
+`media_type` and `filename`; absent text/media fields are empty strings.
+Newlines and quotes within content are JSON-escaped. No media keys or URLs
+are exposed. Incoming messages, sent messages and history-sync writes all
+produce events, including replacements of already stored messages. Failed
+writes and skipped messages without text or media produce no event.
+
+Each subscriber has a queue of 16 events; a subscriber that falls behind is
+disconnected without delaying others. At most 32 subscribers can connect
+(additional connections receive 503). Stalled network writes time out after
+five seconds. Reconnect after a disconnect, with backoff after 503. There is
+no replay, event ID or Last-Event-ID support: query the message store to
+recover any gap. Events describe persistence, so history-sync events may
+have old message timestamps.
+
 ### Full control (sending)
 
 By default nothing is sent. The MCP server leaves out the tools that send

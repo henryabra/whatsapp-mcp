@@ -135,9 +135,10 @@ pub struct Api<B> {
     /// The nonces of the signed requests within the time window, with their
     /// time: each signature is accepted once.
     pub seen: Mutex<HashMap<String, i64>>,
+    pub events: crate::events::Events,
 }
 
-type Answer = Response<Full<Bytes>>;
+type Answer = Response<http_body_util::combinators::UnsyncBoxBody<Bytes, std::convert::Infallible>>;
 
 impl<B: Backend> Api<B> {
     /// Answers one request.
@@ -171,6 +172,7 @@ impl<B: Backend> Api<B> {
                 _ => return unauthorized(),
             },
         };
+        let signed = signature.is_some();
         // A signature covers the body, so it is read before anything else.
         let body = match Limited::new(body, MAX_BODY).collect().await {
             Ok(body) => body.to_bytes(),
@@ -210,8 +212,50 @@ impl<B: Backend> Api<B> {
                 | "/api/group"
                 | "/api/edit"
                 | "/api/delete"
+                | "/api/events"
         ) {
             return text(StatusCode::NOT_FOUND, "Not found");
+        }
+        if path == "/api/events" {
+            // A signature covers the path but not the query, so a signed
+            // subscription's chat filter could be changed or removed: the
+            // stream takes the token itself.
+            if signed {
+                return unauthorized();
+            }
+            if parts.method != Method::GET {
+                let mut answer = text(StatusCode::METHOD_NOT_ALLOWED, "Method not allowed");
+                answer
+                    .headers_mut()
+                    .insert("Allow", HeaderValue::from_static("GET"));
+                return answer;
+            }
+            let chat = parts
+                .uri
+                .query()
+                .unwrap_or("")
+                .split('&')
+                .filter_map(|part| part.split_once('='))
+                .find(|(key, _)| *key == "chat_jid")
+                .map(|(_, value)| decode_query(value))
+                .unwrap_or_default();
+            let Some(body) = self.events.subscribe(chat) else {
+                return text(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "Too many event subscribers",
+                );
+            };
+            let mut answer = Response::new(body);
+            answer
+                .headers_mut()
+                .insert(CONTENT_TYPE, HeaderValue::from_static("text/event-stream"));
+            answer
+                .headers_mut()
+                .insert("Cache-Control", HeaderValue::from_static("no-cache"));
+            answer
+                .headers_mut()
+                .insert("X-Accel-Buffering", HeaderValue::from_static("no"));
+            return answer;
         }
         if parts.method != Method::POST {
             return text(StatusCode::METHOD_NOT_ALLOWED, "Method not allowed");
@@ -557,7 +601,7 @@ pub async fn serve_on<B: Backend>(
                 let api = Arc::clone(&api);
                 async move { Ok::<_, std::convert::Infallible>(api.handle(request).await) }
             });
-            let io = hyper_util::rt::TokioIo::new(stream);
+            let io = hyper_util::rt::TokioIo::new(crate::write_timeout::WriteTimeout::new(stream));
             if let Err(e) = hyper::server::conn::http1::Builder::new()
                 .serve_connection(io, service)
                 .await
@@ -656,7 +700,7 @@ fn invalid_request(reason: &str) -> Answer {
 
 /// A plain-text answer, ending with a newline.
 fn text(status: StatusCode, message: &str) -> Answer {
-    let mut answer = Response::new(Full::new(Bytes::from(format!("{message}\n"))));
+    let mut answer = Response::new(Full::new(Bytes::from(format!("{message}\n"))).boxed_unsync());
     *answer.status_mut() = status;
     let headers = answer.headers_mut();
     headers.insert(
@@ -684,7 +728,7 @@ fn status_json(success: bool, body: &impl Serialize) -> Answer {
 fn json(status: StatusCode, body: &impl Serialize) -> Answer {
     let mut text = serde_json::to_string(body).unwrap_or_else(|_| "{}".into());
     text.push('\n');
-    let mut answer = Response::new(Full::new(Bytes::from(text)));
+    let mut answer = Response::new(Full::new(Bytes::from(text)).boxed_unsync());
     *answer.status_mut() = status;
     answer
         .headers_mut()
@@ -699,4 +743,27 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
         return false;
     }
     a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
+// application/x-www-form-urlencoded query values, without normalizing JIDs.
+fn decode_query(value: &str) -> String {
+    let mut bytes = Vec::with_capacity(value.len());
+    let mut source = value.bytes();
+    while let Some(b) = source.next() {
+        if b == b'%' {
+            let pair: Vec<_> = source.by_ref().take(2).collect();
+            if pair.len() == 2
+                && let Ok(hex) = std::str::from_utf8(&pair)
+                && let Ok(b) = u8::from_str_radix(hex, 16)
+            {
+                bytes.push(b);
+                continue;
+            }
+            bytes.push(b'%');
+            bytes.extend(pair);
+        } else {
+            bytes.push(if b == b'+' { b' ' } else { b });
+        }
+    }
+    String::from_utf8_lossy(&bytes).into_owned()
 }

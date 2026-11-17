@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Add the authenticated, bounded `GET /api/events` message stream, including live, sent and history-sync writes.
+
 ## 1.6.0
 
 Security fixes from an audit and from a reported advisory. The MCP server now
