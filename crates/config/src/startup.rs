@@ -77,6 +77,12 @@ impl Config {
                 Ok(address) => address.to_string(),
                 Err(_) => "invalid".into(),
             },
+            Setting::BridgeNetworkAccess => if self.bridge_network_access() {
+                "on (bridge_address may be reachable from the network)"
+            } else {
+                "off"
+            }
+            .into(),
             Setting::PairPhone => if value.is_some() { "set" } else { "not set" }.into(),
             Setting::FullControl => if self.full_control() {
                 "on (the send tools are offered and the bridge sends)"

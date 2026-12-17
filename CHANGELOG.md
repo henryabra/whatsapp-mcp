@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Bridge in a container**: new setting `bridge_network_access` (`WHATSAPP_BRIDGE_NETWORK_ACCESS`), off by default. With it on, `bridge_address` may be an address other computers can reach, such as `0.0.0.0:8080`, so another container can reach the API over a private network. The token is still required.
+
 - Add the authenticated, bounded `GET /api/events` message stream, including live, sent and history-sync writes.
 
 ## 1.5.0

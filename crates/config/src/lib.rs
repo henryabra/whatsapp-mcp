@@ -47,6 +47,7 @@ pub const MIN_BRIDGE_TOKEN_LEN: usize = 32;
 pub enum Setting {
     BridgeToken,
     BridgeAddress,
+    BridgeNetworkAccess,
     StoreDir,
     MediaDir,
     SendAllowlist,
@@ -61,9 +62,10 @@ pub enum Setting {
 }
 
 impl Setting {
-    pub const ALL: [Setting; 13] = [
+    pub const ALL: [Setting; 14] = [
         Setting::BridgeToken,
         Setting::BridgeAddress,
+        Setting::BridgeNetworkAccess,
         Setting::StoreDir,
         Setting::MediaDir,
         Setting::SendAllowlist,
@@ -82,6 +84,7 @@ impl Setting {
         match self {
             Setting::BridgeToken => "bridge_token",
             Setting::BridgeAddress => "bridge_address",
+            Setting::BridgeNetworkAccess => "bridge_network_access",
             Setting::StoreDir => "store_dir",
             Setting::MediaDir => "media_dir",
             Setting::SendAllowlist => "send_allowlist",
@@ -101,6 +104,7 @@ impl Setting {
         match self {
             Setting::BridgeToken => "WHATSAPP_BRIDGE_TOKEN",
             Setting::BridgeAddress => "WHATSAPP_BRIDGE_ADDRESS",
+            Setting::BridgeNetworkAccess => "WHATSAPP_BRIDGE_NETWORK_ACCESS",
             Setting::StoreDir => "WHATSAPP_STORE_DIR",
             Setting::MediaDir => "WHATSAPP_MEDIA_DIR",
             Setting::SendAllowlist => "WHATSAPP_SEND_ALLOWLIST",
@@ -263,7 +267,8 @@ impl Config {
     /// (`[::1]:PORT` for IPv6), `localhost:PORT`, or a port alone, which
     /// means `127.0.0.1:PORT`. Only loopback addresses are accepted: the API
     /// sends messages for anyone who has the token, so it must not be
-    /// reachable from the network.
+    /// reachable from the network. `bridge_network_access` lifts that, for a
+    /// bridge in a container whose network only its own gateway can reach.
     pub fn bridge_address(&self) -> Result<SocketAddr, ConfigError> {
         let Some(value) = self.get(Setting::BridgeAddress).map(str::trim) else {
             return Ok(DEFAULT_BRIDGE_ADDRESS);
@@ -287,7 +292,7 @@ impl Config {
             .or_else(|| localhost(value))
             .or_else(|| value.strip_prefix("localhost:").and_then(localhost))
             .ok_or_else(|| invalid("not an address"))?;
-        if !address.ip().is_loopback() {
+        if !address.ip().is_loopback() && !self.bridge_network_access() {
             return Err(invalid(
                 "only a loopback address (127.x.x.x or ::1) is allowed, so the API cannot be reached from the network",
             ));
@@ -298,10 +303,27 @@ impl Config {
         Ok(address)
     }
 
+    /// Whether `bridge_address` may be an address other computers can reach,
+    /// such as `0.0.0.0:8080`. Off by default. It is for a bridge in a
+    /// container, where another container reaches the API over a private
+    /// network; every request still needs the token.
+    pub fn bridge_network_access(&self) -> bool {
+        self.get(Setting::BridgeNetworkAccess).is_some_and(flag)
+    }
+
     /// The bridge's local API as `serve` reaches it, from
     /// [`Config::bridge_address`]: `http://127.0.0.1:8080/api` by default.
+    /// A bridge listening on every address (`0.0.0.0`, `[::]`, with
+    /// `bridge_network_access`) is reached on this computer's own.
     pub fn bridge_url(&self) -> Result<String, ConfigError> {
-        Ok(format!("http://{}/api", self.bridge_address()?))
+        let mut address = self.bridge_address()?;
+        if address.ip().is_unspecified() {
+            address.set_ip(match address {
+                SocketAddr::V4(_) => IpAddr::V4(Ipv4Addr::LOCALHOST),
+                SocketAddr::V6(_) => IpAddr::V6(std::net::Ipv6Addr::LOCALHOST),
+            });
+        }
+        Ok(format!("http://{address}/api"))
     }
 
     /// The store folder (`messages.db`, `session.db`, media), when set. It
