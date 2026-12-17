@@ -73,14 +73,14 @@ pub fn get_group_info(
         )));
     }
     let group = ask_bridge(bridge, &chat_jid).map_err(|reason| {
-        log::warn!("Group info failed: {reason}");
+        log::warn!("Group info failed{}", crate::log_detail(&reason));
         ToolError(format!("Failed to get group info: {reason}"))
     })?;
     // Names are a help, not the answer: without the database, members are
     // shown by JID only.
     let db = store
         .open()
-        .inspect_err(|e| log::warn!("No member names: {e}"))
+        .inspect_err(|e| log::warn!("No member names{}", crate::log_detail(e)))
         .ok();
     let participants = group
         .participants

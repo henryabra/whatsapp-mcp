@@ -63,8 +63,8 @@ send_allowlist:
 # WHATSAPP_FULL_CONTROL
 full_control: no
 
-# Write message content (text, senders, file names) to the bridge's logs, for
-# debugging. yes / no.
+# Write message content (text, senders, file names) to the bridge's logs, and
+# paths and error reasons to serve's, for debugging. yes / no.
 # WHATSAPP_LOG_CONTENT
 log_content: no
 
