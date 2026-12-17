@@ -223,6 +223,7 @@ fn settings_match_the_documented_names() {
         [
             ("bridge_token", "WHATSAPP_BRIDGE_TOKEN"),
             ("bridge_address", "WHATSAPP_BRIDGE_ADDRESS"),
+            ("bridge_network_access", "WHATSAPP_BRIDGE_NETWORK_ACCESS"),
             ("store_dir", "WHATSAPP_STORE_DIR"),
             ("media_dir", "WHATSAPP_MEDIA_DIR"),
             ("send_allowlist", "WHATSAPP_SEND_ALLOWLIST"),
@@ -307,6 +308,7 @@ fn startup_lines_show_settings_but_no_secrets() {
             ),
             "  bridge_token: set (from WHATSAPP_BRIDGE_TOKEN)".to_string(),
             "  bridge_address: 127.0.0.1:8080 (default)".to_string(),
+            "  bridge_network_access: off (default)".to_string(),
             "  store_dir: not set (default)".to_string(),
             "  media_dir: /media[31m/out (from WHATSAPP_MEDIA_DIR)".to_string(),
             "  send_allowlist: 2 chats (from the configuration file)".to_string(),
@@ -555,4 +557,68 @@ fn bridge_address_forms() {
     let config =
         Config::load_from(env(&[("WHATSAPP_BRIDGE_ADDRESS", "[::1]:9000")]), None).unwrap();
     assert_eq!(config.bridge_url().unwrap(), "http://[::1]:9000/api");
+}
+
+/// A bridge in a container: `bridge_network_access` lets `bridge_address` be
+/// an address other containers reach. Everything else is still checked.
+#[test]
+fn bridge_network_access_allows_other_addresses() {
+    let address = |access: &str, value: &str| {
+        Config::load_from(
+            env(&[
+                ("WHATSAPP_BRIDGE_NETWORK_ACCESS", access),
+                ("WHATSAPP_BRIDGE_ADDRESS", value),
+            ]),
+            None,
+        )
+        .unwrap()
+        .bridge_address()
+    };
+    for value in ["0.0.0.0:8080", "192.168.1.5:8080", "[::]:8080"] {
+        assert_eq!(address("yes", value).unwrap().to_string(), value);
+        for off in ["no", "0", "", "maybe"] {
+            let message = address(off, value).unwrap_err().to_string();
+            assert!(
+                message.contains("only a loopback address"),
+                "{off}: {message}"
+            );
+        }
+    }
+    assert_eq!(address("1", "9090").unwrap().to_string(), "127.0.0.1:9090");
+    for (value, why) in [
+        ("0.0.0.0:0", "the port cannot be 0"),
+        ("example.com:8080", "not an address"),
+    ] {
+        let message = address("yes", value).unwrap_err().to_string();
+        assert!(message.contains(why), "{value}: {message}");
+    }
+    let config = Config::load_from(
+        env(&[
+            ("WHATSAPP_BRIDGE_NETWORK_ACCESS", "yes"),
+            ("WHATSAPP_BRIDGE_ADDRESS", "0.0.0.0:8080"),
+        ]),
+        None,
+    )
+    .unwrap();
+    // serve on the same computer reaches "every address" on its own; an
+    // address of the bridge's is used as it is.
+    for (value, url) in [
+        ("0.0.0.0:8080", "http://127.0.0.1:8080/api"),
+        ("[::]:9000", "http://[::1]:9000/api"),
+        ("192.168.1.5:8080", "http://192.168.1.5:8080/api"),
+    ] {
+        let config = Config::load_from(
+            env(&[
+                ("WHATSAPP_BRIDGE_NETWORK_ACCESS", "yes"),
+                ("WHATSAPP_BRIDGE_ADDRESS", value),
+            ]),
+            None,
+        )
+        .unwrap();
+        assert_eq!(config.bridge_url().unwrap(), url);
+    }
+    assert!(config.startup_lines(&[Setting::BridgeNetworkAccess])[1..].contains(
+        &"  bridge_network_access: on (bridge_address may be reachable from the network) (from WHATSAPP_BRIDGE_NETWORK_ACCESS)"
+            .to_string()
+    ));
 }

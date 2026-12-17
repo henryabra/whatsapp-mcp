@@ -310,6 +310,7 @@ pub fn startup_lines(config: &Config, store: &Path, source: &str) -> Vec<String>
     lines.extend(config.startup_lines(&[
         Setting::BridgeToken,
         Setting::BridgeAddress,
+        Setting::BridgeNetworkAccess,
         Setting::MediaDir,
         Setting::FullControl,
         Setting::SendAllowlist,
@@ -1031,11 +1032,12 @@ mod tests {
             format!("whatsapp-mcp {} bridge", env!("CARGO_PKG_VERSION"))
         );
         assert_eq!(
-            &lines[1..13],
+            &lines[1..14],
             [
                 "Configuration file: none",
                 "  bridge_token: set (from WHATSAPP_BRIDGE_TOKEN)",
                 "  bridge_address: 127.0.0.1:8080 (default)",
+                "  bridge_network_access: off (default)",
                 "  media_dir: not set (sending files is disabled) (default)",
                 "  full_control: off (read-only: nothing is sent) (default)",
                 "  send_allowlist: 1 chat (from WHATSAPP_SEND_ALLOWLIST)",

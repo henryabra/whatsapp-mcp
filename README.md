@@ -246,7 +246,8 @@ precedence over the same setting in the file.
 | Setting in the file | Environment variable | Used by | Meaning |
 | --- | --- | --- | --- |
 | `bridge_token` | `WHATSAPP_BRIDGE_TOKEN` | both | Shared secret, at least 32 characters. Required. |
-| `bridge_address` | `WHATSAPP_BRIDGE_ADDRESS` | both | Where the bridge's local API listens, and where `serve` reaches it: `127.0.0.1:8080` by default. `IP:PORT`, `localhost:PORT` or a port alone; only addresses on this computer (loopback) are accepted. |
+| `bridge_address` | `WHATSAPP_BRIDGE_ADDRESS` | both | Where the bridge's local API listens, and where `serve` reaches it: `127.0.0.1:8080` by default. `IP:PORT`, `localhost:PORT` or a port alone; only addresses on this computer (loopback) are accepted, unless `bridge_network_access` is on. |
+| `bridge_network_access` | `WHATSAPP_BRIDGE_NETWORK_ACCESS` | bridge | Lets `bridge_address` be an address other computers can reach, such as `0.0.0.0:8080`; off by default. For a bridge in a container: see [Bridge in a container](#bridge-in-a-container). |
 | `store_dir` | `WHATSAPP_STORE_DIR` | both | The store folder, absolute or starting with `~/`. `--store` overrides it. Default: `~/.local/share/whatsapp-mcp/store` (`$XDG_DATA_HOME/whatsapp-mcp/store` when set; `%LOCALAPPDATA%\whatsapp-mcp\store` on Windows). |
 | `media_dir` | `WHATSAPP_MEDIA_DIR` | both | The only folder files can be sent from. |
 | `send_allowlist` | `WHATSAPP_SEND_ALLOWLIST` | bridge | Chats the bridge may send to; a YAML list in the file. See [Control whom the bridge is allowed to send to](#control-whom-the-bridge-is-allowed-to-send-to). |
@@ -285,7 +286,8 @@ the MCP server share a secret, and it only sends files from one folder.
 - `WHATSAPP_MEDIA_DIR`: the only directory `send_file` and `send_audio_message`
   may read from. Sending files is refused when it is unset.
 - The API listens on `127.0.0.1` only (port 8080, or the one in `bridge_address`;
-  addresses reachable from the network are refused), and only accepts `Content-Type:
+  addresses reachable from the network are refused unless
+  `bridge_network_access` is on), and only accepts `Content-Type:
   application/json`.
 - Downloaded media filenames and chat IDs are sanitised, so a sender cannot write
   outside `store/`.
@@ -336,6 +338,14 @@ five seconds. Reconnect after a disconnect, with backoff after 503. There is
 no replay, event ID or Last-Event-ID support: query the message store to
 recover any gap. Events describe persistence, so history-sync events may
 have old message timestamps.
+
+#### Bridge in a container
+
+A bridge in a container cannot be reached on `127.0.0.1` from another container. Set `bridge_network_access: yes` (`WHATSAPP_BRIDGE_NETWORK_ACCESS=1`) and `bridge_address: 0.0.0.0:8080` to let it listen on the container's network. The bridge logs the setting on start.
+
+- Put the bridge on a private network that only its own MCP server or gateway is on, and do not publish its port. Anyone who reaches the API and has the token reads your messages, and sends them when full control is on.
+- `whatsapp-mcp serve` in another container needs `--bridge-url`, such as `--bridge-url http://bridge:8080/api`. Without it, `serve` looks for the bridge on its own computer (`0.0.0.0:8080` becomes `127.0.0.1:8080`).
+- To turn it off again, remove the setting or set it to `no`. An empty `WHATSAPP_BRIDGE_NETWORK_ACCESS` counts as not set, like every empty variable, so a `yes` in the configuration file stays in effect.
 
 ### Full control (sending)
 

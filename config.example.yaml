@@ -18,11 +18,20 @@
 bridge_token: ""
 
 # Where the bridge's local API listens; serve reaches it there too. Only
-# addresses on this computer: IP:PORT (such as 127.0.0.1:8090), localhost:PORT,
-# or a port alone. Leave empty for 127.0.0.1:8080. Restart the bridge (or run
-# service install again) after changing it.
+# addresses on this computer (unless bridge_network_access is on): IP:PORT
+# (such as 127.0.0.1:8090), localhost:PORT, or a port alone. Leave empty for
+# 127.0.0.1:8080. Restart the bridge (or run service install again) after
+# changing it.
 # WHATSAPP_BRIDGE_ADDRESS
 bridge_address:
+
+# Let bridge_address be an address other computers can reach, such as
+# 0.0.0.0:8080. Only for a bridge in a container whose network nothing but its
+# own gateway or MCP server can reach: anyone who reaches the API and has the
+# token reads your messages, and sends them with full control on. serve in
+# another container needs --bridge-url.
+# WHATSAPP_BRIDGE_NETWORK_ACCESS
+bridge_network_access: no
 
 # The store folder: your messages (messages.db), the WhatsApp session
 # (session.db) and downloaded media. Used by bridge, serve, link and service
