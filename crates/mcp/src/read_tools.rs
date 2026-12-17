@@ -48,7 +48,10 @@ fn open(store: &Store) -> Result<PooledDb, ToolError> {
         if !reason.contains(&path) {
             reason = format!("{path}: {reason}");
         }
-        log::warn!("Cannot open the message database: {reason}");
+        log::warn!(
+            "Cannot open the message database{}",
+            crate::log_detail(&reason)
+        );
         ToolError(format!(
             "Cannot open the message database: {reason}. Check that the bridge has run and that store_dir points to its store folder."
         ))
@@ -329,7 +332,7 @@ fn not_found(message_id: &str) -> ToolError {
 }
 
 fn database_error(e: &whatsapp_mcp_store::Error) -> String {
-    log::warn!("Database error: {e}");
+    log::warn!("Database error{}", crate::log_detail(e));
     format!("Database error: {e}")
 }
 

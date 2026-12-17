@@ -8,6 +8,8 @@ mod args;
 mod bridge;
 mod cursor;
 mod group_tools;
+#[cfg(test)]
+mod logging_tests;
 mod output;
 mod read_tools;
 #[cfg(test)]
@@ -16,6 +18,7 @@ mod send_tools;
 mod untrusted;
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
@@ -27,6 +30,22 @@ use whatsapp_mcp_config::{Config, Setting};
 use whatsapp_mcp_store::Store;
 
 pub use untrusted::{SESSION_TAG, UNTRUSTED_NOTICE, mark_untrusted, one_line};
+
+/// Whether logs may name chats, files and the reasons the bridge and the
+/// database give (`log_content`). One switch for the process, like the
+/// logger itself; [`Server::new`] sets it.
+static LOG_CONTENT: AtomicBool = AtomicBool::new(false);
+
+/// What follows a log line's fixed text: `: detail` with `log_content` on,
+/// nothing otherwise. Paths and reasons name chats and files, which the
+/// logs leave out unless asked. Tool results are not affected.
+pub(crate) fn log_detail(detail: impl std::fmt::Display) -> String {
+    if LOG_CONTENT.load(Ordering::Relaxed) {
+        format!(": {detail}")
+    } else {
+        String::new()
+    }
+}
 
 /// The server name clients see.
 pub const SERVER_NAME: &str = "whatsapp";
@@ -81,6 +100,7 @@ impl Server {
             .into_iter()
             .filter(|tool| config.full_control() || !SEND_TOOLS.contains(&tool.name.as_ref()))
             .collect();
+        LOG_CONTENT.store(config.log_content(), Ordering::Relaxed);
         Self {
             tools: Arc::new(tools),
             store: Store::new(&options.store_dir),

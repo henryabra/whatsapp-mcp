@@ -252,7 +252,7 @@ precedence over the same setting in the file.
 | `media_dir` | `WHATSAPP_MEDIA_DIR` | both | The only folder files can be sent from. |
 | `send_allowlist` | `WHATSAPP_SEND_ALLOWLIST` | bridge | Chats the bridge may send to; a YAML list in the file. See [Control whom the bridge is allowed to send to](#control-whom-the-bridge-is-allowed-to-send-to). |
 | `full_control` | `WHATSAPP_FULL_CONTROL` | both | Allow sending; off by default. See [Full control (sending)](#full-control-sending). Replaces `read_only` (`WHATSAPP_MCP_READ_ONLY`), which still works until 2.0. |
-| `log_content` | `WHATSAPP_LOG_CONTENT` | bridge | Write message content to the logs. See [Logs](#logs). |
+| `log_content` | `WHATSAPP_LOG_CONTENT` | both | Write message content to the logs; for `serve`, the paths and reasons in its tools' lines about downloads, group lookups and database errors. See [Logs](#logs). |
 | `alert_to_self` | `WHATSAPP_ALERT_TO_SELF` | bridge | Also send each security alert to your own number on WhatsApp; off by default. See [Alerts on injection attempts](#alerts-on-injection-attempts). |
 | `pair_phone` | `WHATSAPP_PAIR_PHONE` | bridge | Link with a pairing code instead of a QR code. |
 | `log_output` | `WHATSAPP_LOG_OUTPUT` | `whatsapp-mcp` | Where log lines go: `stderr` (default), `stdout` (not for `serve`), `syslog`, or a file. See [Logs](#logs). |
@@ -470,7 +470,7 @@ was stored, but not the sender, the text, captions, file names or the emoji of a
 reaction. This matters when the bridge runs in a container or as a service, where
 logs are kept. The decryption keys of media you send are never logged.
 
-To see message content in the logs while debugging, start the bridge with `WHATSAPP_LOG_CONTENT=1`.
+To see message content in the logs while debugging, start the bridge with `WHATSAPP_LOG_CONTENT=1`. `serve` follows the same setting in its tools' lines: without it, a line about a download, a failed group lookup or a tool's database error leaves out the path and the reason.
 
 `whatsapp-mcp serve` and `whatsapp-mcp bridge` give every log line a time, a level
 and its source, the same for their own lines and for the WhatsApp library:

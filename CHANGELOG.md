@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **`serve` follows `log_content`**: the MCP server's tools' log lines for a download, a failed download, a failed group lookup and a database error leave out the path and the reason unless `log_content` is on; they name chats and files. Tool results are unchanged.
+
 - **Bridge in a container**: new setting `bridge_network_access` (`WHATSAPP_BRIDGE_NETWORK_ACCESS`), off by default. With it on, `bridge_address` may be an address other computers can reach, such as `0.0.0.0:8080`, so another container can reach the API over a private network. The token is still required.
 
 - Add the authenticated, bounded `GET /api/events` message stream, including live, sent and history-sync writes.
