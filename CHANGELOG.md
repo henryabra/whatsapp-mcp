@@ -8,6 +8,40 @@
 
 - Add the authenticated, bounded `GET /api/events` message stream, including live, sent and history-sync writes.
 
+## 1.6.1
+
+Security fixes for alerts, `download_media`, logs and the CI workflows, from
+the rest of the audit. No change to the bridge API: restart the bridge to run
+the new alerts.
+
+- **More complete security alerts** ([#155](https://github.com/erwinvaneijk/whatsapp-mcp/issues/155),
+  [#156](https://github.com/erwinvaneijk/whatsapp-mcp/issues/156)): the bridge
+  also alerts on the `<message_content>` tag in a message ID or reply ID, in a
+  group subject, and in the history sync, with at most one alert per chunk.
+- **Alerts name IDs only** ([#154](https://github.com/erwinvaneijk/whatsapp-mcp/issues/154),
+  [#162](https://github.com/erwinvaneijk/whatsapp-mcp/issues/162)): a message
+  ID or chat that someone else chose is shown as `(an ID with other
+  characters)` when it is not a plain ID, so it cannot add words or lines to the
+  alert sent to your own number.
+- **`download_media` output and logs** ([#157](https://github.com/erwinvaneijk/whatsapp-mcp/issues/157),
+  [#158](https://github.com/erwinvaneijk/whatsapp-mcp/issues/158)): a copy of
+  the `<message_content>` tag in the sender's file name is neutralised in
+  `file_path`, as in other text from others, and `whatsapp-mcp serve` no longer
+  logs the file path or the bridge's error text, which can hold the file name;
+  the bridge logs those with `log_content`.
+- **Invisible characters** ([#163](https://github.com/erwinvaneijk/whatsapp-mcp/issues/163),
+  [#165](https://github.com/erwinvaneijk/whatsapp-mcp/issues/165)): the logs
+  turn the Unicode line and paragraph separators into spaces and drop the bidi
+  controls, so text from others cannot fake or reorder log lines in a viewer
+  that honours them. A copy of the `<message_content>` tag with a joiner, a
+  variation selector or a combining mark in it or after its name now counts as
+  the tag too.
+- **Plugin 1.6.0**: the plugin downloads the 1.6.0 binaries (pinned checksums
+  updated with `scripts/bump-plugin.sh`), with the security fixes of 1.6.0.
+  After `claude plugin update`, start a new session and run `whatsapp-mcp
+  service install` to restart the bridge on it: the new MCP server signs its
+  requests, and a bridge on the old binary refuses them.
+
 ## 1.6.0
 
 Security fixes from an audit and from a reported advisory. The MCP server now

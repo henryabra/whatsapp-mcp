@@ -88,6 +88,10 @@ fn messages_stay_on_one_line_without_control_characters() {
         "Scan: line two   end[31m"
     );
     assert_eq!(clean("Noor 👍 café"), "Noor 👍 café");
+    assert_eq!(
+        clean("a\u{2028}b\u{2029}c\u{202E}d\u{2066}e\u{2069}"),
+        "a b cde"
+    );
 }
 
 #[test]

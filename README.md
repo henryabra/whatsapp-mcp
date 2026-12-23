@@ -428,17 +428,20 @@ The bridge raises a security alert on two signs that someone is trying a prompt
 injection, or that one got through:
 
 - **A message from someone else contains the `<message_content>` tag**, opening
-  or closing, in its text, its file name or the sender's name, also when written
-  with lookalike characters. Nobody types that by accident: it is an attempt to
-  break out of the wrapper that marks message text as data. Only live messages are checked,
-  not the history sync, so linking does not alert on old messages.
+  or closing, in its text, its file name, its ID or reply ID, or the sender's
+  name, also when written with lookalike characters; or a group subject does.
+  Nobody types that by accident: it is an attempt to break out of the wrapper
+  that marks message text as data. The history sync is checked too, with at most
+  one alert per chunk that WhatsApp sends, naming the first find, so linking
+  cannot flood your chat.
 - **The bridge refuses to send, react, edit or delete**: the chat is not in
   `send_allowlist`, or full control is off. With full control off the MCP server
   has no send tools, so the request came from something else.
 
 Each alert is a warning in the bridge's [log](#logs), starting with `security:`,
 with the message ID, the sender, the chat or the action, never the message
-text. The sender is shown by JID, with the phone number when WhatsApp hides it
+text. An ID with other characters than WhatsApp IDs use is shown as `(an ID
+with other characters)`, so it cannot carry words into the alert. The sender is shown by JID, with the phone number when WhatsApp hides it
 behind a LID; never by the name they chose, which they could set to anything:
 
 ```sh

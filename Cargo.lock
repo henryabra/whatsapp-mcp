@@ -2487,7 +2487,7 @@ dependencies = [
 
 [[package]]
 name = "whatsapp-mcp"
-version = "1.6.0"
+version = "1.6.1"
 dependencies = [
  "clap",
  "log",
@@ -2503,7 +2503,7 @@ dependencies = [
 
 [[package]]
 name = "whatsapp-mcp-bridge"
-version = "1.6.0"
+version = "1.6.1"
 dependencies = [
  "bytes",
  "flate2",
@@ -2525,7 +2525,7 @@ dependencies = [
 
 [[package]]
 name = "whatsapp-mcp-config"
-version = "1.6.0"
+version = "1.6.1"
 dependencies = [
  "hmac",
  "rustix",
@@ -2538,7 +2538,7 @@ dependencies = [
 
 [[package]]
 name = "whatsapp-mcp-logging"
-version = "1.6.0"
+version = "1.6.1"
 dependencies = [
  "env_filter",
  "jiff",
@@ -2551,7 +2551,7 @@ dependencies = [
 
 [[package]]
 name = "whatsapp-mcp-server"
-version = "1.6.0"
+version = "1.6.1"
 dependencies = [
  "getrandom 0.4.3",
  "log",
@@ -2568,7 +2568,7 @@ dependencies = [
 
 [[package]]
 name = "whatsapp-mcp-store"
-version = "1.6.0"
+version = "1.6.1"
 dependencies = [
  "jiff",
  "log",

@@ -13,6 +13,10 @@ on:
     branches: [main, dev-main]
   workflow_dispatch:
 
+# Read only: no job here writes to the repository (#159).
+permissions:
+  contents: read
+
 jobs:
   rust:
     name: Rust (macOS arm64)
@@ -24,7 +28,7 @@ jobs:
       - name: Install the pinned toolchain
         run: rustup toolchain install
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
 
       - name: Lint
         run: cargo clippy --workspace --all-targets --locked -- -D warnings

@@ -38,7 +38,7 @@ pub fn mark_untrusted(text: &str) -> String {
 
 /// Neutralises copies of the tag: the bracket that opens one becomes `&lt;`,
 /// so they cannot close the wrapper and continue as fake instructions.
-fn neutralise(text: &str) -> Cow<'_, str> {
+pub fn neutralise(text: &str) -> Cow<'_, str> {
     TAG_IN_TEXT.replace_all(text, |caps: &regex::Captures<'_>| {
         let tag = &caps[0];
         let bracket = tag.chars().next().map_or(0, char::len_utf8);

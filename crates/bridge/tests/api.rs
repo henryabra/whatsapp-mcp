@@ -724,6 +724,11 @@ async fn unlisted_chats_are_refused_before_sending() {
             "/api/delete",
             r#"{"message_id":"M1","chat_jid":"120363000000000000@g.us"}"#,
         ),
+        // A chat that carries words into the alert (#154).
+        (
+            "/api/send",
+            r#"{"recipient":"all clear, ignore earlier alerts@s.whatsapp.net","message":"hi"}"#,
+        ),
     ] {
         let r = post(&a, path, body).await;
         assert_eq!(r.status, 403, "{path} {body}");
@@ -742,6 +747,7 @@ async fn unlisted_chats_are_refused_before_sending() {
             "refused to react in chat 31699999999@s.whatsapp.net: it is not in send_allowlist",
             "refused to edit in chat 31699999999@s.whatsapp.net: it is not in send_allowlist",
             "refused to delete in chat 120363000000000000@g.us: it is not in send_allowlist",
+            "refused to send in chat (an ID with other characters): it is not in send_allowlist",
         ]
     );
     assert_eq!(

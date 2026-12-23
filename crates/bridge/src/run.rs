@@ -546,11 +546,27 @@ impl Lookups for Arc<Client> {
 /// Reports a sign of prompt injection (#122): a warning with a fixed
 /// `security:` marker, so logs can be filtered and routed on it, and with
 /// `alert_to_self` a WhatsApp message to my own number. `what` names IDs
-/// only, never message content.
+/// only, through [`log::id`], never message content.
 pub(crate) fn security_alert(shared: &Shared, client: &impl Lookups, what: &str) {
-    log::warning(&format!("security: {}", log::clean(what)));
+    let what = log::clean(what);
+    log::warning(&format!("security: {what}"));
     if shared.alert_to_self {
         client.send_to_self(format!("whatsapp-mcp security alert: {what}"));
+    }
+}
+
+/// Alerts when a chat name that WhatsApp gave holds the wrapper tag: anyone
+/// in a group can choose its subject (#155).
+fn alert_on_chat_name(shared: &Shared, client: &impl Lookups, chat_jid: &str, name: &str) {
+    if TAG_IN_TEXT.is_match(name) {
+        security_alert(
+            shared,
+            client,
+            &format!(
+                "possible prompt injection: chat {} has a name with the {UNTRUSTED_TAG} tag",
+                log::id(chat_jid)
+            ),
+        );
     }
 }
 
@@ -738,13 +754,15 @@ async fn store_live(shared: &Shared, client: &impl Lookups, info: &MessageInfo, 
         Some("contains")
     } else if TAG_IN_TEXT.is_match(&info.push_name) {
         Some("has a sender name with")
+    } else if TAG_IN_TEXT.is_match(&info.id) || TAG_IN_TEXT.is_match(&row.quoted_message_id) {
+        Some("has an ID with")
     } else {
         None
     };
     if let Some(where_) = tagged.filter(|_| !source.is_from_me) {
         // The JID, not the push name: the sender chooses that, so it could
         // say anything. A LID means nothing to a person: add the number.
-        let mut from = source.sender.to_non_ad_string();
+        let mut from = log::id(&source.sender.to_non_ad_string()).to_string();
         if let Some(pn) = text_jid(&source.sender.to_non_ad())
             .filter(|jid| jid.server == "lid")
             .and_then(|jid| receive::counterpart(&writer, &jid).ok().flatten())
@@ -755,8 +773,9 @@ async fn store_live(shared: &Shared, client: &impl Lookups, info: &MessageInfo, 
             shared,
             client,
             &format!(
-                "possible prompt injection: message {} from {from} in chat {chat_jid} {where_} the {UNTRUSTED_TAG} tag",
-                info.id
+                "possible prompt injection: message {} from {from} in chat {} {where_} the {UNTRUSTED_TAG} tag",
+                log::id(&info.id),
+                log::id(&chat_jid)
             ),
         );
     }
@@ -791,10 +810,13 @@ async fn resolve_chat_name(
     let known = receive::chat_name(&shared.writer(), chat, chat_jid, conversation, sender);
     match known {
         Ok(ChatName::Known(name)) => name,
-        Ok(ChatName::AskGroup) => client
-            .group_subject(chat_jid)
-            .await
-            .unwrap_or_else(|| receive::group_fallback(chat)),
+        Ok(ChatName::AskGroup) => match client.group_subject(chat_jid).await {
+            Some(subject) => {
+                alert_on_chat_name(shared, client, chat_jid, &subject);
+                subject
+            }
+            None => receive::group_fallback(chat),
+        },
         Err(e) => {
             log::warning(&format!(
                 "Failed to read chat name: {}",
@@ -910,7 +932,64 @@ async fn store_history(shared: &Shared, client: &impl Lookups, lazy: &LazyHistor
             }
         }
     });
+    drop(writer);
     log::line(&format!("History sync complete. Stored {stored} messages."));
+    alert_on_history(shared, client, sync, &chats);
+}
+
+/// One alert for a history chunk with the wrapper tag in what others chose:
+/// message text, file names and IDs, push names and chat names (#155). One
+/// per chunk, so a large sync cannot flood my own chat.
+fn alert_on_history(
+    shared: &Shared,
+    client: &impl Lookups,
+    sync: &wa::HistorySync,
+    chats: &[(&str, String, receive::HistoryChat)],
+) {
+    let tagged = |text: &str| TAG_IN_TEXT.is_match(text);
+    let push_names = sync
+        .pushnames
+        .iter()
+        .filter(|p| p.pushname.as_deref().is_some_and(tagged))
+        .map(|p| {
+            format!(
+                "the push name of {}",
+                log::id(p.id.as_deref().unwrap_or(""))
+            )
+        });
+    let chat_names = sync
+        .conversations
+        .iter()
+        .filter(|c| {
+            [&c.display_name, &c.name]
+                .into_iter()
+                .flatten()
+                .any(|n| tagged(n))
+        })
+        .map(|c| format!("the name of chat {}", log::id(&c.id)));
+    let messages = chats.iter().flat_map(|(chat_jid, _, history)| {
+        history
+            .messages
+            .iter()
+            .filter(|r| !r.is_from_me)
+            .filter(|r| {
+                [&r.content, &r.filename, &r.quoted_message_id, &r.id]
+                    .into_iter()
+                    .any(|t| tagged(t))
+            })
+            .map(move |r| format!("message {} in chat {}", log::id(&r.id), log::id(chat_jid)))
+    });
+    let found: Vec<String> = push_names.chain(chat_names).chain(messages).collect();
+    if let Some(first) = found.first() {
+        security_alert(
+            shared,
+            client,
+            &format!(
+                "possible prompt injection: a history sync has {} items with the {UNTRUSTED_TAG} tag, the first: {first}",
+                found.len()
+            ),
+        );
+    }
 }
 
 /// Runs `store` in one transaction. Without one (it could not be started),

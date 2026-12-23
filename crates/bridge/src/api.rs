@@ -534,7 +534,8 @@ impl<B: Backend> Api<B> {
         }
         log::warning("Refused to send: chat is not in send_allowlist (WHATSAPP_SEND_ALLOWLIST)");
         self.backend.alert(&format!(
-            "refused to {action} in chat {chat}: it is not in send_allowlist"
+            "refused to {action} in chat {}: it is not in send_allowlist",
+            log::id(&chat.to_string())
         ));
         Some(json(
             StatusCode::FORBIDDEN,

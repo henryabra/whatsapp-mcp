@@ -287,16 +287,24 @@ pub fn syslog_datagram(time: &ZonedDateTime, level: Level, pid: u32, body: &str)
 }
 
 /// The message without control characters; line breaks and tabs become
-/// spaces, so one record stays one line.
+/// spaces, so one record stays one line. The Unicode line and paragraph
+/// separators count as line breaks, and the bidi controls, which reorder
+/// what a viewer shows, are removed too (#163).
 pub fn clean(message: &str) -> String {
     message
         .chars()
         .filter_map(|c| match c {
-            '\n' | '\r' | '\t' => Some(' '),
-            c if c.is_control() => None,
+            '\n' | '\r' | '\t' | '\u{2028}' | '\u{2029}' => Some(' '),
+            c if c.is_control() || is_bidi_control(c) => None,
             c => Some(c),
         })
         .collect()
+}
+
+/// The bidi embeddings, overrides and isolates (U+202A to U+202E, U+2066 to
+/// U+2069).
+fn is_bidi_control(c: char) -> bool {
+    matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
 }
 
 /// Opens a log file for appending, created (or made) readable by the owner
