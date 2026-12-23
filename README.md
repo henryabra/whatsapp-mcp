@@ -331,6 +331,13 @@ are exposed. Incoming messages, sent messages and history-sync writes all
 produce events, including replacements of already stored messages. Failed
 writes and skipped messages without text or media produce no event.
 
+The stream is raw data for programs, not for a model: `content`, `filename`,
+`sender` and the IDs are sent exactly as stored, without the
+`<message_content>` wrapper and the neutralising that `serve` applies to tool
+results. Other people wrote them, and they can hold a copy of the tag, invisible
+characters or bidi controls. A consumer that shows them to a model, or writes
+them to a log, must wrap or clean them itself.
+
 Each subscriber has a queue of 16 events; a subscriber that falls behind is
 disconnected without delaying others. At most 32 subscribers can connect
 (additional connections receive 503). Stalled network writes time out after
