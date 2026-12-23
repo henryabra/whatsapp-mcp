@@ -147,6 +147,23 @@ async fn successful_incoming_sent_history_writes_only() {
     let value: serde_json::Value = serde_json::from_str(data[6..].trim_end()).unwrap();
     assert_eq!(value["id"], "after-rollback");
 
+    // A message that reuses another sender's ID is not stored: no event.
+    let reused = NewMessage {
+        id: "incoming".into(),
+        sender: "someone-else".into(),
+        ..message.clone()
+    };
+    writer.store_message(&reused).unwrap();
+    // Also not inside a history sync chunk, next to a row that is stored.
+    let transaction = writer.connection().unchecked_transaction().unwrap();
+    writer.store_message(&reused).unwrap();
+    message.id = "in-chunk".into();
+    writer.store_message(&message).unwrap();
+    transaction.commit().unwrap();
+    writer.transaction_ended(true);
+    let data = frame(&mut stream).await;
+    let value: serde_json::Value = serde_json::from_str(data[6..].trim_end()).unwrap();
+    assert_eq!(value["id"], "in-chunk");
     writer.store_message(&NewMessage::default()).unwrap();
     message.chat_jid = "missing-parent-chat".into();
     assert!(writer.store_message(&message).is_err());

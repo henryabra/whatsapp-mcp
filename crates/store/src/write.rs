@@ -165,7 +165,7 @@ impl Writer {
             return Ok(());
         }
         let quoted = (!m.quoted_message_id.is_empty()).then_some(m.quoted_message_id.as_str());
-        self.conn.execute(
+        let stored = self.conn.execute(
             "INSERT INTO messages
 		(id, chat_jid, sender, content, timestamp, is_from_me, media_type, filename, url, media_key, file_sha256, file_enc_sha256, file_length, quoted_message_id)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -193,6 +193,11 @@ impl Writer {
                 quoted,
             ],
         )?;
+        // A row that reuses another sender's ID is not stored (the WHERE
+        // above): nothing to hear of.
+        if stored == 0 {
+            return Ok(());
+        }
         if let Some(observer) = &self.on_message {
             if self.conn.is_autocommit() {
                 observer(m);
